@@ -70,11 +70,27 @@ class OpenAICompatibleClientTest(unittest.TestCase):
         self.assertEqual(response.content, "привет")
         self.assertEqual(response.tool_calls, ())
         self.assertEqual(response.finish_reason, "stop")
+        self.assertIsNone(response.input_tokens)
+        self.assertIsNone(response.output_tokens)
 
         self.sdk.chat.completions.create.assert_called_once_with(
             model="qwen3:4b",
             messages=self.messages,
         )
+
+    def test_usage_uses_reported_totals_including_zero(self):
+        sdk_response = make_sdk_response(content="привет")
+        sdk_response.usage = SimpleNamespace(
+            prompt_tokens=12,
+            completion_tokens=0,
+            prompt_tokens_details=SimpleNamespace(cached_tokens=8),
+        )
+        self.sdk.chat.completions.create.return_value = sdk_response
+
+        response = self.client.complete(self.messages)
+
+        self.assertEqual(response.input_tokens, 12)
+        self.assertEqual(response.output_tokens, 0)
 
     def test_single_tool_call(self):
         call = make_sdk_call(

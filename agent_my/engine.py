@@ -3,11 +3,11 @@ import json
 import uuid
 
 from copy import deepcopy
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any, Callable
 
-from .llm import LLMClient
-from .models import LLMResponse, ToolCall, ToolResult
+from .llm import LLMClient, LLMError
+from .models import ToolCall, ToolResult
 from .runtime.executor import Executor
 from .runtime.store import RunStore, StoreError
 from .runtime.planning import PLANNING_PROMPT, PLAN_RETRY_MESSAGE, PLAN_SCHEMA
@@ -246,6 +246,8 @@ class AgentEngine:
         prompt: str,
         run_id: str | None = None,
         plan: bool = False,
+        *,
+        session_id: str | None = None,
     ) -> AgentRunResult:
         if not isinstance(prompt, str) or not prompt.strip():
             raise AgentError(
@@ -269,6 +271,7 @@ class AgentEngine:
             mode=self.mode,
             phase="planning" if plan else "execution",
             budgets=self.budgets,
+            session_id=session_id,
         )
 
         return self._drive(run_id)
@@ -565,6 +568,7 @@ class AgentEngine:
                     task_schema["properties"]["task_id"]["enum"] = [current_task["task_id"]]
                     task_schema["properties"]["evidence"]["items"]["enum"] = evidence
             request_messages = deepcopy(messages)
+            request_messages[1:1] = self.store.get_session_history(run_id)
             if run["phase"] == "execution":
                 request_messages[0]["content"] = request_messages[0]["content"].replace(
                     "\n" + PLANNING_PROMPT, "",
@@ -608,21 +612,25 @@ class AgentEngine:
                         "сообщи пользователю краткий итог обычным текстом на русском со строчной буквы\n"
                         "не повторяй JSON, служебные результаты или идентификаторы вызовов"
                     )})
-            response = self.llm.complete(
-                messages=request_messages,
-                tools=None if structured_plan or structured_task else tools,
-                response_schema=PLAN_SCHEMA if structured_plan else task_schema,
-                tool_choice=(
-                    "required"
-                    if (planned_tasks and current_task) or (messages[-1].get("role") == "system"
-                    and (messages[-1].get("content") in (
-                        TOOL_CALL_RETRY_MESSAGE,
-                        VERIFY_TESTS_RETRY_MESSAGE,
-                        PLAN_RETRY_MESSAGE,
-                    ) or messages[-1].get("content", "").startswith(TASK_RETRY_MESSAGE)))
-                    else "auto"
-                ),
-            )
+            try:
+                response = self.llm.complete(
+                    messages=request_messages,
+                    tools=None if structured_plan or structured_task else tools,
+                    response_schema=PLAN_SCHEMA if structured_plan else task_schema,
+                    tool_choice=(
+                        "required"
+                        if (planned_tasks and current_task) or (messages[-1].get("role") == "system"
+                        and (messages[-1].get("content") in (
+                            TOOL_CALL_RETRY_MESSAGE,
+                            VERIFY_TESTS_RETRY_MESSAGE,
+                            PLAN_RETRY_MESSAGE,
+                        ) or messages[-1].get("content", "").startswith(TASK_RETRY_MESSAGE)))
+                        else "auto"
+                    ),
+                )
+            except LLMError as exc:
+                self.store.record_model_error(run_id, str(exc))
+                raise
 
             if (structured_plan or structured_task) and not response.tool_calls:
                 try:
@@ -630,14 +638,13 @@ class AgentEngine:
                 except (json.JSONDecodeError, RecursionError):
                     pass
                 else:
-                    response = LLMResponse(
-                        content=response.content,
+                    response = replace(
+                        response,
                         tool_calls=(ToolCall(
                             id=("plan_" if structured_plan else "task_") + uuid.uuid4().hex,
                             name="submit_plan" if structured_plan else "complete_task",
                             arguments=plan if isinstance(plan, dict) else response.content,
                         ),),
-                        finish_reason=response.finish_reason,
                     )
 
             retry_message = None

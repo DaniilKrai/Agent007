@@ -205,10 +205,13 @@ class OpenAICompatibleClient:
         if not calls and (not content or not content.strip()):
             raise LLMError("модель вернула пустой ответ")
 
+        usage = getattr(response, "usage", None)
         return LLMResponse(
             content=content,
             tool_calls=tuple(calls),
             finish_reason=choice.finish_reason,
+            input_tokens=getattr(usage, "prompt_tokens", None),
+            output_tokens=getattr(usage, "completion_tokens", None),
         )
 
 class FakeLLM:

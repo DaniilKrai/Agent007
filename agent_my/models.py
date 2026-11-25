@@ -47,6 +47,8 @@ class LLMResponse:
     content: str | None
     tool_calls: tuple[ToolCall, ...] = ()
     finish_reason: str | None = None
+    input_tokens: int | None = None
+    output_tokens: int | None = None
 
     def to_assistant_message(self) -> dict[str, Any]:
         message: dict[str, Any] = {

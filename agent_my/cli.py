@@ -14,6 +14,7 @@ from .engine import AgentEngine, AgentError
 from .llm import LLMError, OpenAICompatibleClient
 from .models import ToolCall, ToolResult
 from .runtime.executor import Executor
+from .runtime.journal_stats import summarize_events
 from .runtime.policy import Policy
 from .runtime.store import RunStore, StoreError
 from .runtime.budgets import BudgetLimits
@@ -146,6 +147,11 @@ def build_parser() -> argparse.ArgumentParser:
         "--plan", action="store_true",
         help="изучить проект и предложить план до выполнения изменений",
     )
+
+    subparsers.add_parser("chat", help="открыть интерактивный диалог")
+
+    events_parser = subparsers.add_parser("events", help="выгрузить журнал запуска в JSONL")
+    events_parser.add_argument("run_id")
 
     resume_parser = subparsers.add_parser(
         "resume",
@@ -410,9 +416,35 @@ def print_tasks(store: RunStore, run_id: str, details: bool = False) -> None:
                     print(f"    {call['call_id']}: {call['name']}, {detail}")
 
 
+def print_journal_stats(events: list[dict], model_calls: int) -> None:
+    summary = summarize_events(events, model_calls)
+    for field, label in (
+        ("input_tokens", "входные токены"),
+        ("output_tokens", "выходные токены"),
+    ):
+        usage = summary[field]
+        if usage["total"] is None:
+            value = "unknown"
+        elif usage["reported"] < usage["expected"]:
+            value = (
+                f"{usage['total']} "
+                f"(неполные данные, {usage['reported']}/{usage['expected']} запросов)"
+            )
+        else:
+            value = str(usage["total"])
+        print(f"{label}: {value}")
+
+    tool_requests = summary["tool_requests"]
+    print(f"уникальных запрошенных инструментов: {len(tool_requests)}")
+    for name, count in tool_requests.items():
+        print(f"  {name}: {count}")
+
+
 def print_run_result(
     engine: AgentEngine,
     result,
+    *,
+    interactive: bool = False,
 ) -> int:
     print(f"идентификатор запуска: {result.run_id}")
     print(f"состояние запуска: {result.status}")
@@ -421,6 +453,7 @@ def print_run_result(
     if engine is not None:
         print_budget(engine.store, result.run_id)
         print_tasks(engine.store, result.run_id)
+        print_journal_stats(engine.store.get_events(result.run_id), result.model_calls)
 
     if result.status == "waiting_plan":
         print_plan(engine.store.get_plan(result.run_id))
@@ -494,15 +527,11 @@ def print_run_result(
                     f"{len(content.encode('utf-8'))} байт"
                 )
 
-        print(
-            "для подтверждения: "
-            f"python -m agent_my approve {result.run_id}"
-        )
-
-        print(
-            "для отказа: "
-            f"python -m agent_my reject {result.run_id}"
-        )
+        if interactive:
+            print("введи /approve для подтверждения или /reject для отказа")
+        else:
+            print(f"для подтверждения: python -m agent_my approve {result.run_id}")
+            print(f"для отказа: python -m agent_my reject {result.run_id}")
 
         return 3
 
@@ -545,6 +574,60 @@ def print_run_result(
 
     return 0
 
+
+def chat_agent() -> int:
+    engine = build_engine(mode="safe", verify_tests=False)
+    session_id = str(uuid.uuid4())
+    pending_run_id = None
+
+    print(f"id сессии: {session_id}")
+    print("команды: /stats, /approve, /reject, /exit")
+
+    try:
+        while True:
+            try:
+                text = input("ты> ").strip()
+            except (EOFError, KeyboardInterrupt):
+                print()
+                return 0
+
+            if not text:
+                continue
+            if text == "/exit":
+                return 0
+            if text == "/stats":
+                stats = engine.store.get_session_stats(session_id)
+                print(f"запусков: {stats['runs']}")
+                print(f"обращений к модели: {stats['model_calls']}")
+                print(f"вызовов инструментов: {stats['tool_calls']}")
+                print_journal_stats(
+                    engine.store.get_events(session_id=session_id),
+                    stats["model_calls"],
+                )
+                continue
+
+            if text in ("/approve", "/reject"):
+                if pending_run_id is None:
+                    print("нет действия, ожидающего подтверждения")
+                    continue
+                if text == "/approve":
+                    result = engine.approve(pending_run_id)
+                else:
+                    result = engine.reject(pending_run_id)
+            elif pending_run_id is not None:
+                print("сначала введи /approve или /reject")
+                continue
+            else:
+                result = engine.run(text, session_id=session_id)
+
+            exit_code = print_run_result(engine, result, interactive=True)
+            if result.status == "waiting_resolution":
+                return exit_code
+            pending_run_id = (
+                result.run_id if result.status == "waiting_approval" else None
+            )
+    finally:
+        engine.store.close()
 
 def run_agent(args: argparse.Namespace) -> int:
     engine = build_engine(
@@ -715,6 +798,17 @@ def show_status(run_id: str) -> int:
         store.close()
 
 
+def export_events(run_id: str) -> int:
+    store = RunStore(STATE_DB)
+    try:
+        store.get_run(run_id)
+        for event in store.get_events(run_id):
+            print(json.dumps(event, ensure_ascii=False))
+        return 0
+    finally:
+        store.close()
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
@@ -725,6 +819,12 @@ def main(argv: list[str] | None = None) -> int:
 
         if args.command == "run":
             return run_agent(args)
+
+        if args.command == "chat":
+            return chat_agent()
+
+        if args.command == "events":
+            return export_events(args.run_id)
 
         if args.command == "plan":
             return show_plan(args.run_id)

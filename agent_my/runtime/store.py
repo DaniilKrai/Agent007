@@ -12,6 +12,9 @@ from .planning import PLAN_SCHEMA
 from .budgets import BudgetLimits, MIN_RESULT_BYTES, MAX_RESULT_BYTES, SIDE_EFFECT_TOOLS, limit_result, result_size
 from .tasks import TaskManager
 
+from datetime import datetime, timezone
+from uuid import uuid4
+
 
 class StoreError(Exception):
     pass
@@ -65,6 +68,19 @@ class RunStore:
                 final_answer TEXT,
                 mode TEXT NOT NULL DEFAULT 'auto'
             );
+
+            CREATE TABLE IF NOT EXISTS events (
+                seq INTEGER PRIMARY KEY AUTOINCREMENT,
+                id TEXT NOT NULL UNIQUE,
+                time TEXT NOT NULL,
+                session_id TEXT NOT NULL,
+                run_id TEXT NOT NULL REFERENCES runs(run_id),
+                type TEXT NOT NULL,
+                data TEXT NOT NULL
+            );
+
+            CREATE INDEX IF NOT EXISTS events_run_seq
+                ON events(run_id, seq);
 
             CREATE TABLE IF NOT EXISTS budgets (
                 run_id TEXT PRIMARY KEY REFERENCES runs(run_id),
@@ -168,9 +184,13 @@ class RunStore:
                 ("plan", "TEXT"),
                 ("plan_call_id", "TEXT"),
                 ("model_started", "INTEGER NOT NULL DEFAULT 0"),
+                ("session_id", "TEXT"),
             ):
                 if name not in columns:
                     self.db.execute(f"ALTER TABLE runs ADD COLUMN {name} {definition}")
+            self.db.execute(
+                "UPDATE runs SET session_id = run_id WHERE session_id IS NULL"
+            )
 
         with self._transaction():
             pending_columns = {r["name"] for r in self.db.execute("PRAGMA table_info(pending_calls)")}
@@ -248,6 +268,10 @@ class RunStore:
             "UPDATE runs SET status = 'limit_reached', final_answer = ? WHERE run_id = ?",
             ("исчерпан бюджет " + label, run_id),
         )
+        self._append_event(run_id, "run_finished", {
+            "status": "limit_reached",
+            "reason": label,
+        })
 
     def begin_model_request(self, run_id: str) -> bool:
         with self._transaction():
@@ -260,6 +284,9 @@ class RunStore:
             self.db.execute(
                 "UPDATE runs SET model_calls = model_calls + 1, model_started = 1 WHERE run_id = ?", (run_id,),
             )
+            self._append_event(run_id, "model_requested", {
+                "request_number": run["model_calls"] + 1,
+            })
             return True
 
     def _admit_batch(self, run_id: str, calls: Sequence[ToolCall]) -> int | None:
@@ -349,6 +376,8 @@ class RunStore:
         mode: str = "auto",
         phase: str = "execution",
         budgets: BudgetLimits | None = None,
+        *,
+        session_id: str | None = None,
     ) -> None:
         if mode not in ("safe", "auto"):
             raise StoreError(
@@ -362,11 +391,17 @@ class RunStore:
             self.db.execute(
                 """
                 INSERT INTO runs (
-                    run_id, status, max_steps, mode, phase
+                    run_id, status, max_steps, mode, phase, session_id
                 )
-                VALUES (?, 'running', ?, ?, ?)
+                VALUES (?, 'running', ?, ?, ?, ?)
                 """,
-                (run_id, max_steps, mode, phase),
+                (
+                    run_id,
+                    max_steps,
+                    mode,
+                    phase,
+                    session_id if session_id is not None else run_id,
+                ),
             )
 
             self._create_budget(run_id, budgets or BudgetLimits())
@@ -378,6 +413,8 @@ class RunStore:
                     "content": system_prompt,
                 },
             )
+
+            self._append_event(run_id, "run_started", {"mode": mode, "phase": phase})
 
             self._append_message(
                 run_id,
@@ -421,6 +458,116 @@ class RunStore:
             json.loads(row["payload"])
             for row in rows
         ]
+
+    def get_session_history(self, run_id: str) -> list[dict]:
+        run = self.get_run(run_id)
+        previous_runs = self.db.execute(
+            """
+            SELECT run_id, final_answer
+            FROM runs
+            WHERE session_id = ?
+                AND rowid < (SELECT rowid FROM runs WHERE run_id = ?)
+                AND status = 'completed'
+                AND final_answer IS NOT NULL
+            ORDER BY rowid
+            """,
+            (run["session_id"], run_id),
+        ).fetchall()
+        history = []
+        for previous in previous_runs:
+            messages = self.get_messages(previous["run_id"])
+            user_message = next(
+                (message for message in messages if message["role"] == "user"),
+                None,
+            )
+            if user_message is not None:
+                history.append(user_message)
+                history.append({
+                    "role": "assistant",
+                    "content": previous["final_answer"],
+                })
+        return history
+
+    def get_session_stats(self, session_id: str) -> dict:
+        row = self.db.execute(
+            """
+            SELECT COUNT(*) AS runs,
+                COALESCE(SUM(model_calls), 0) AS model_calls,
+                COALESCE(SUM(tool_calls), 0) AS tool_calls
+            FROM runs
+            WHERE session_id = ?
+            """,
+            (session_id,),
+        ).fetchone()
+        return dict(row)
+
+    def _append_event(self, run_id: str, event_type: str, data: dict) -> None:
+        run = self.get_run(run_id)
+        self.db.execute(
+            """
+            INSERT INTO events (id, time, session_id, run_id, type, data)
+            VALUES (?, ?, ?, ?, ?, ?)
+            """,
+            (
+                str(uuid4()),
+                datetime.now(timezone.utc).isoformat(),
+                run["session_id"],
+                run_id,
+                event_type,
+                self._json(data),
+            ),
+        )
+
+    def get_events(
+        self,
+        run_id: str | None = None,
+        *,
+        session_id: str | None = None,
+    ) -> list[dict]:
+        if (run_id is None) == (session_id is None):
+            raise ValueError("укажи либо run_id, либо session_id")
+
+        column = "run_id" if run_id is not None else "session_id"
+        identifier = run_id if run_id is not None else session_id
+        rows = self.db.execute(
+            f"""
+            SELECT id, time, session_id, run_id, type, data
+            FROM events
+            WHERE {column} = ?
+            ORDER BY seq
+            """,
+            (identifier,),
+        )
+        events = []
+        for row in rows:
+            event = dict(row)
+            event["data"] = json.loads(event["data"])
+            events.append(event)
+        return events
+
+    def append_tool_result_event(
+        self,
+        run_id: str,
+        result: ToolResult,
+        executed: bool,
+    ) -> None:
+        self._append_event(run_id, "tool_result", {
+            "call_id": result.tool_call_id,
+            "name": result.name,
+            "executed": executed,
+            "success": result.success,
+            "result": result.data,
+            "error": result.error,
+            "truncated": result.truncated,
+        })
+
+    def record_model_error(self, run_id: str, error: str) -> None:
+        with self._transaction():
+            run = self.get_run(run_id)
+            self._append_event(run_id, "model_error", {
+                "request_number": run["model_calls"],
+                "error": error,
+            })
 
     def record_response(
         self,
@@ -478,6 +625,11 @@ class RunStore:
             if not run["model_started"]:
                 raise StoreError("запрос к модели не был списан из бюджета")
             self.db.execute("UPDATE runs SET model_started = 0 WHERE run_id = ?", (run_id,))
+            self._append_event(run_id, "model_response", {
+                "request_number": run["model_calls"],
+                "input_tokens": response.input_tokens,
+                "output_tokens": response.output_tokens,
+            })
 
             if not response.tool_calls:
                 if retry_message is not None:
@@ -508,7 +660,19 @@ class RunStore:
                     ),
                 )
 
+                self._append_event(run_id, "run_finished", {
+                    "status": "failed" if error is not None else "completed",
+                    "error": error,
+                })
+
                 return
+
+            for call in response.tool_calls:
+                self._append_event(run_id, "tool_call", {
+                    "call_id": call.id,
+                    "name": call.name,
+                    "arguments": call.arguments,
+                })
 
             allowance = self._admit_batch(run_id, response.tool_calls)
             if allowance is None:
@@ -842,6 +1006,8 @@ class RunStore:
                 result.to_message(),
             )
 
+            self.append_tool_result_event(run_id, result, executed=executed)
+
         return result
 
     def complete_without_execution(
@@ -902,6 +1068,8 @@ class RunStore:
                 run_id,
                 result.to_message(),
             )
+
+            self.append_tool_result_event(run_id, result, executed=False)
 
         return result
 
@@ -999,6 +1167,10 @@ class RunStore:
                 """,
                 (run_id,),
             )
+            self._append_event(run_id, "approval_requested", {
+                "call_id": call_id,
+                "name": pending["name"],
+            })
 
     def decide_approval(
         self,
@@ -1073,6 +1245,12 @@ class RunStore:
                 ),
             )
 
+            self._append_event(run_id, "approval_decided", {
+                "call_id": call_id,
+                "name": approval["name"],
+                "action": action,
+            })
+
             result = None
 
             if action == "reject":
@@ -1128,6 +1306,7 @@ class RunStore:
                     run_id,
                     result.to_message(),
                 )
+                self.append_tool_result_event(run_id, result, executed=False)
 
             self.db.execute(
                 """

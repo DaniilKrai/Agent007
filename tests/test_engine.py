@@ -132,6 +132,31 @@ class AgentEngineTest(unittest.TestCase):
 
         return fake, engine
 
+    def test_follow_up_uses_only_its_session_history(self):
+        fake, engine = self.make_engine([
+            LLMResponse(content="Скидка выше 100% недопустима"),
+            LLMResponse(content="При 101% будет ValueError"),
+            LLMResponse(content="Новый диалог"),
+        ])
+
+        first = engine.run("Какие скидки допустимы?", session_id="s1")
+        follow_up = engine.run("А что при 101%?", session_id="s1")
+        engine.run("Как называется функция?", session_id="s2")
+
+        self.assertNotEqual(first.run_id, follow_up.run_id)
+        self.assertEqual(
+            fake.calls[1]["messages"][1:],
+            [
+                {"role": "user", "content": "Какие скидки допустимы?"},
+                {"role": "assistant", "content": "Скидка выше 100% недопустима"},
+                {"role": "user", "content": "А что при 101%?"},
+            ],
+        )
+        self.assertEqual(
+            fake.calls[2]["messages"][1:],
+            [{"role": "user", "content": "Как называется функция?"}],
+        )
+
     def test_invalid_json_is_returned_to_model_and_corrected(self):
         def sdk_response(calls=(), content=None):
             return SimpleNamespace(choices=[SimpleNamespace(
