@@ -19,6 +19,11 @@ class ToolRegistry:
     def __init__(self):
         self._tools: dict[str, RegisteredTool] = {}
 
+    def copy(self) -> "ToolRegistry":
+        registry = ToolRegistry()
+        registry._tools.update(self._tools)
+        return registry
+
     def register(
         self,
         name: str,

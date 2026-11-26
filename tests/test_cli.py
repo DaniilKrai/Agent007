@@ -15,6 +15,105 @@ from agent_my.models import LLMResponse, ToolCall
 from agent_my.runtime.store import RunStore
 
 class CliTest(unittest.TestCase):
+    def test_run_skill_selection_is_model_driven_and_can_be_disabled(self):
+        skill_name = "investigate-test-failure"
+        instruction = "Сформулируй проверяемую гипотезу о причине."
+        call = ToolCall("load", "load_skill", {"name": skill_name})
+        fake = FakeLLM([
+            LLMResponse(content=None, tool_calls=(call,)),
+            LLMResponse(content="Скилл загружен"),
+            LLMResponse(content=None, tool_calls=(call,)),
+            LLMResponse(content="Продолжаю без скилла"),
+        ])
+        prompt = ["run", "Разбери падение теста", "--no-verify-tests"]
+
+        with tempfile.TemporaryDirectory() as directory:
+            db_path = Path(directory) / "runs.sqlite3"
+            with patch("agent_my.cli.STATE_DB", db_path), patch(
+                "agent_my.cli.OpenAICompatibleClient", return_value=fake,
+            ), redirect_stdout(io.StringIO()):
+                self.assertEqual(main(prompt), 0)
+                self.assertEqual(main([*prompt, "--no-skills"]), 0)
+
+            store = RunStore(db_path)
+            try:
+                first_id, second_id = [row[0] for row in store.db.execute(
+                    "SELECT run_id FROM runs ORDER BY rowid"
+                )]
+                first_events = store.get_events(first_id)
+                second_events = store.get_events(second_id)
+            finally:
+                store.close()
+
+        first, second, disabled, denied = fake.calls
+        self.assertIn(skill_name, first["messages"][0]["content"])
+        self.assertNotIn(instruction, str(first["messages"]))
+        self.assertIn(instruction, second["messages"][-1]["content"])
+        self.assertIn("load_skill", {tool["function"]["name"] for tool in first["tools"]})
+        self.assertNotIn("load_skill", {tool["function"]["name"] for tool in disabled["tools"]})
+        self.assertNotIn(skill_name, str(disabled["messages"]))
+        self.assertIn("неизвестный инструмент", denied["messages"][-1]["content"])
+        self.assertEqual(
+            [event["data"] for event in first_events if event["type"] == "skill_loaded"],
+            [{"name": skill_name, "source": "model", "call_id": "load"}],
+        )
+        self.assertFalse(any(event["type"].startswith("skill") for event in second_events))
+
+    def test_chat_dollar_selects_skill_and_reports_it_in_stats(self):
+        fake = FakeLLM([LLMResponse(content="Скилл применён")])
+        with tempfile.TemporaryDirectory() as directory:
+            db_path = Path(directory) / "runs.sqlite3"
+            output = io.StringIO()
+            errors = io.StringIO()
+            with patch("agent_my.cli.STATE_DB", db_path), patch(
+                "agent_my.cli.OpenAICompatibleClient", return_value=fake,
+            ), patch("builtins.input", side_effect=[
+                "$unknown-skill Что проверить?",
+                "$investigate-test-failure Что проверить?",
+                "/stats",
+                "/exit",
+            ]), redirect_stdout(output), redirect_stderr(errors):
+                self.assertEqual(main(["chat"]), 0)
+
+        self.assertIn("скилл не найден в каталоге: unknown-skill", errors.getvalue())
+        self.assertEqual(len(fake.calls), 1)
+        self.assertIn("Сформулируй проверяемую гипотезу", fake.calls[0]["messages"][-1]["content"])
+        self.assertIn("уникальных загруженных скиллов: 1", output.getvalue())
+        self.assertIn("  investigate-test-failure: 1", output.getvalue())
+
+    def test_saved_run_uses_skill_snapshot_after_approval(self):
+        name = "example-skill"
+        fake = FakeLLM([
+            LLMResponse(content=None, tool_calls=(ToolCall("pwd", "Bash", {"command": "pwd", "cwd": "."}),)),
+            LLMResponse(content=None, tool_calls=(ToolCall("load", "load_skill", {"name": name}),)),
+            LLMResponse(content="Команда и инструкция получены"),
+        ])
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            skill_dir = root / "skills" / name
+            skill_dir.mkdir(parents=True)
+            skill_file = skill_dir / "SKILL.md"
+            header = f"---\nname: {name}\ndescription: Проверить команду.\n---\n"
+            skill_file.write_text(header + "Первая инструкция.", encoding="utf-8")
+            output = io.StringIO()
+
+            with patch("agent_my.cli.STATE_DB", root / "runs.sqlite3"), patch(
+                "agent_my.cli.PROJECT_ROOT", root,
+            ), patch("agent_my.cli.OpenAICompatibleClient", return_value=fake), redirect_stdout(output):
+                policy = Path(__file__).resolve().parent.parent / "policy.json"
+                (root / "policy.json").write_bytes(policy.read_bytes())
+                self.assertEqual(main(["run", "Выполни pwd", "--no-verify-tests"]), 3)
+                run_id = next(
+                    line.split(": ", 1)[1] for line in output.getvalue().splitlines()
+                    if line.startswith("идентификатор запуска: ")
+                )
+                skill_file.write_text(header + "Изменённая инструкция.", encoding="utf-8")
+                self.assertEqual(main(["approve", run_id]), 0)
+
+        messages = fake.calls[-1]["messages"]
+        self.assertIn("Первая инструкция", messages[-1]["content"])
+        self.assertNotIn("Изменённая инструкция", messages[-1]["content"])
+
     def test_chat_journal_usage_approvals_and_export(self):
         output = io.StringIO()
         fake = FakeLLM([

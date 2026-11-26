@@ -1,0 +1,14 @@
+В коде функции `calculate_total` используется операция сложения скидки вместо вычитания. Это приводит к тому, что результат становится слишком большим (140 вместо 135). 
+
+**Исправленный код:**
+```python
+def calculate_total(prices, discount_percent):
+    total = sum(prices)
+    return total - (total * discount_percent / 100)
+```
+
+**Объяснение:**
+- Было: `return total + (total * discount_percent / 100)` (скидка добавляется).
+- Стало: `return total - (total * discount_percent / 100)` (скидка вычитается).
+
+Это исправление обеспечит правильный расчет суммы с учетом скидки. Для примера, при `prices = [100, 50]` и `discount_percent = 10` функция вернет `135` вместо `140`.

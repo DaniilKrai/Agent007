@@ -22,6 +22,38 @@ python -m agent_my model-test --tools
 
 ожидается запрос list_files, сам инструмент в этой проверке не выполняется
 
+## Диалог и скиллы
+
+```bash
+python -m agent_my chat
+python -m agent_my run '$investigate-test-failure Объясни, что проверяет test_discount' --no-verify-tests
+python -m agent_my events RUN_ID > events.jsonl
+```
+
+Команды чата — `/stats`, `/approve`, `/reject`, `/exit`. Для ручного выбора поставьте `$имя-скилла` в начале запроса. В обычном запросе модель сама решает, вызывать ли `load_skill`. Флаг `--no-skills` отключает скиллы в `chat` и `run`.
+
+Скиллы лежат в `skills/<имя>/SKILL.md`. Новая папка доступна со следующего запуска. `resume` использует каталог, сохранённый в начале запуска.
+
+Журнал — JSONL. В каждой строке есть `id`, `time`, `session_id`, `run_id`, `type` и `data`.
+
+## Уровень 4
+
+```bash
+python -m evals.level4
+```
+
+Для нового прогона нужна Ollama с `qwen3:4b` или настроенный `OPENAI_BASE_URL`. Команда запускает 18 попыток в режиме `auto` по сценариям из `evals/cases/`. Отчёт сохраняется в `runs/level4-…`. Для другой папки используйте `--output`.
+
+Материалы сохранённого прогона доступны без ключа модели:
+
+- [Сводка и журналы](eval-results/level4/summary.md)
+- [Настройки, модель и критерии](eval-results/level4/manifest.json)
+- [Результаты всех попыток](eval-results/level4/results.jsonl)
+- [Разбор A/B](eval-results/level4/analysis.md)
+- Демо: [выбор скилла](eval-results/level4/demo/01-skill-selection.png), [уточнение и статистика](eval-results/level4/demo/02-follow-up-and-stats.png), [запись](eval-results/level4/demo/session.cast), [журнал](eval-results/level4/demo/events.jsonl)
+
+## Пример исправления кода
+
 рабочий проект находится в creating_space, там лежат order.py и test_order.py
 policy.json и база state/runs.sqlite3 находятся вне рабочего проекта
 для проверки используйте учебную копию без секретов: policy ограничивает команды, но не изолирует процесс Bash от прав пользователя

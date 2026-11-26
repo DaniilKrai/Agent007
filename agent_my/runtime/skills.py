@@ -2,8 +2,20 @@ import re
 
 from dataclasses import dataclass
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 import yaml
+
+if TYPE_CHECKING:
+    from agent_my.tools.registry import ToolRegistry
+
+
+LOAD_SKILL = "load_skill"
+SKILL_MENTION = re.compile(r"^\s*\$([a-z0-9]+(?:-[a-z0-9]+)*)(?=\s|$)")
+
+
+class SkillSelectionError(ValueError):
+    pass
 
 
 @dataclass(frozen=True)
@@ -70,3 +82,23 @@ def discover_skills(root: Path) -> tuple[dict[str, Skill], dict[str, str]]:
         skills[skill.name] = skill
 
     return skills, errors
+
+
+def register_skill_loader(registry: "ToolRegistry", skills: dict[str, Skill]) -> None:
+    def load_skill(name: str, result_limit: int | None = None) -> dict:
+        skill = skills.get(name)
+        if skill is None:
+            raise ValueError(f"скилл не найден в каталоге: {name}")
+        return {"name": skill.name, "content": skill.content}
+
+    registry.register(
+        name=LOAD_SKILL,
+        description="прочитать полную инструкцию скилла по имени из каталога запуска",
+        parameters={
+            "type": "object",
+            "properties": {"name": {"type": "string", "minLength": 1}},
+            "required": ["name"],
+            "additionalProperties": False,
+        },
+        handler=load_skill,
+    )

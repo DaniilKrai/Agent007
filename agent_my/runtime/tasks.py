@@ -1,5 +1,7 @@
 import json
 
+from .skills import LOAD_SKILL
+
 
 COMPLETE_TASK_SCHEMA = {
     "type": "object",
@@ -110,7 +112,7 @@ class TaskManager:
         return None
 
     def allowed_tools(self, run_id, task):
-        allowed = {*task["tools"], "read_file", "list_files", "complete_task"}
+        allowed = {*task["tools"], "read_file", "list_files", "complete_task", LOAD_SKILL}
         if "Bash" in task["tools"]:
             bash_calls = [call for call in self.calls(run_id, task["task_id"]) if call["name"] == "Bash" and call["attempt_count"]]
             if bash_calls and bash_calls[-1]["status"] == "completed" and not self.successful(bash_calls[-1]):
@@ -127,7 +129,7 @@ class TaskManager:
             return False
         if call["name"] == "Bash":
             return data.get("exit_code") == 0 and not data.get("timed_out")
-        return call["name"] != "complete_task"
+        return call["name"] not in ("complete_task", LOAD_SKILL)
 
     def calls(self, run_id, task_id):
         return [dict(row) for row in self.db.execute(

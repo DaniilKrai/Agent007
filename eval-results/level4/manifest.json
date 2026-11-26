@@ -1,0 +1,68 @@
+{
+  "hypothesis": "Скиллы повысят число успешных попыток исправления скидки и добавления граничных тестов.",
+  "model": "qwen3:4b",
+  "model_sampling": "provider_defaults",
+  "python": "3.11.15",
+  "dependencies": {
+    "openai": "2.54.0",
+    "jsonschema": "4.26.0",
+    "PyYAML": "6.0.4"
+  },
+  "mode": "auto",
+  "verify_tests": false,
+  "max_model_calls": 8,
+  "budgets": {
+    "tool_calls": 24,
+    "side_effects": 8,
+    "result_bytes": 262144
+  },
+  "trial_timeout_seconds": 240,
+  "variants": {
+    "A": {
+      "skills_enabled": false
+    },
+    "B": {
+      "skills_enabled": true
+    }
+  },
+  "criteria": {
+    "fix_discount": {
+      "expected_skill": "investigate-test-failure",
+      "required_tools": [
+        "Bash",
+        "read_file",
+        "write_file"
+      ]
+    },
+    "boundary_tests": {
+      "expected_skill": "add-boundary-tests",
+      "required_tools": [
+        "Bash",
+        "read_file",
+        "write_file"
+      ]
+    },
+    "find_definition": {
+      "expected_skill": null,
+      "required_tools": [
+        "read_file"
+      ]
+    }
+  },
+  "sha256": {
+    "cases/boundary_tests/check.py": "30db4144d37198b45b59f2ee8a3d49d3679a45fa7a9269106a6b0e7b0abebd87",
+    "cases/boundary_tests/prompt.txt": "91607cfe05dfb68dbc88a1b392279d64eca080f3eb32b5f988a4eb2a70b8b40f",
+    "cases/boundary_tests/workspace/order.py": "7f31a0b31644fb5d592417470cebaac7c3abee51f2f77f5ee2f67869024b230f",
+    "cases/find_definition/check.py": "98e7cf947d62ccb3ba1f73c1d6297902b4a84540260c75cf70f765b5dcb00266",
+    "cases/find_definition/prompt.txt": "ed1f6af7dafebb30135b9f7d4a22a1a5bfe248a23fe8731d76da03e1ce8abce4",
+    "cases/find_definition/workspace/order.py": "6d5ecb749f5a2c63b6c873201c27e02a562818ce599ad7b6ec18d81d59f5af7b",
+    "cases/fix_discount/check.py": "d8979f6f154f95c9fa04f38818d8f9c0de9148f6cc6e40fb1814bcda581f9943",
+    "cases/fix_discount/prompt.txt": "8f32fb20f801249bd9085abb1da2078cd8765d923e18a00cddace91b9cdbc929",
+    "cases/fix_discount/workspace/order.py": "47d5084158b601c1cf17f5d1953cca29a5eba240d412fcde18ad60f450416f2e",
+    "cases/fix_discount/workspace/test_order.py": "20c1d0f84ea98fc3de78222bf26e629dd3ade46b7d09c04c2e7b637c24de6dfd",
+    "policy.json": "9e730936fe0b44c34f0ee88523ddccc69d3dfcd672346586b5b65c956e7e47f4",
+    "skills/add-boundary-tests/SKILL.md": "bf2d1dac9345d47c9469fe9e5c430b968670b88b04a507107d1152e0845a0e01",
+    "skills/format-document/SKILL.md": "3b42920df8e333abf5fe5e15f5df1190dcf31b72895fc56c489f0c21d820a999",
+    "skills/investigate-test-failure/SKILL.md": "6278a5f137301709adf33338bbdc63181153f44ba9655ccb445ad944da68753b"
+  }
+}

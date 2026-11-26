@@ -27,4 +27,10 @@ def summarize_events(events: list[dict], model_calls: int) -> dict:
         if event["type"] == "tool_call"
     )
     summary["tool_requests"] = dict(sorted(tool_requests.items()))
+    skill_loads = Counter(
+        event["data"]["name"]
+        for event in events
+        if event["type"] == "skill_loaded"
+    )
+    summary["skill_loads"] = dict(sorted(skill_loads.items()))
     return summary

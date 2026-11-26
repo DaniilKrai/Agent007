@@ -7,6 +7,7 @@ from agent_my.models import ToolCall, ToolResult
 from agent_my.tools.registry import ToolRegistry
 
 from .policy import Policy
+from .skills import LOAD_SKILL
 
 
 @dataclass(frozen=True)
@@ -95,7 +96,7 @@ class Executor:
                     path=call.arguments["path"],
                 )
 
-            elif call.name not in ("submit_plan", "complete_task"):
+            elif call.name not in ("submit_plan", "complete_task", LOAD_SKILL):
                 raise PermissionError(
                     f"инструмент не разрешён: {call.name}"
                 )
@@ -129,7 +130,7 @@ class Executor:
         if error is not None:
             return ExecutionDecision(error=error)
 
-        if phase == "planning" and call.name not in ("list_files", "read_file", "submit_plan"):
+        if phase == "planning" and call.name not in ("list_files", "read_file", "submit_plan", LOAD_SKILL):
             return ExecutionDecision(error=self._error(
                 call, "до утверждения плана разрешены только чтение файлов и отправка плана",
             ))

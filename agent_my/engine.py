@@ -4,6 +4,7 @@ import uuid
 
 from copy import deepcopy
 from dataclasses import dataclass, replace
+from pathlib import Path
 from typing import Any, Callable
 
 from .llm import LLMClient, LLMError
@@ -12,6 +13,13 @@ from .runtime.executor import Executor
 from .runtime.store import RunStore, StoreError
 from .runtime.planning import PLANNING_PROMPT, PLAN_RETRY_MESSAGE, PLAN_SCHEMA
 from .runtime.budgets import BudgetLimits
+from .runtime.skills import (
+    LOAD_SKILL,
+    SKILL_MENTION,
+    SkillSelectionError,
+    discover_skills,
+    register_skill_loader,
+)
 from .runtime.tasks import TASK_RETRY_MESSAGE, COMPLETE_TASK_SCHEMA
 from .tools.registry import ToolRegistry
 
@@ -33,9 +41,10 @@ SYSTEM_PROMPT = """
 - не придумывай содержимое файлов, сначала прочитай их
 - перед исправлением прочитай и исходный файл, и относящиеся к нему тесты
 - исправляй все случаи, проверяемые тестами, включая проверки ошибочных аргументов
-- не изменяй тесты и не пытайся обходить ограничения безопасности
+- исправляя исходный код, сохраняй существующие тесты. Если пользователь просит добавить тесты, добавь их
+- соблюдай ограничения доступа
 - для изменения файла действительно вызывай write_file, а не просто предлагай код
-- перед завершением задачи обязательно попробуй запустить тесты через Bash
+- после изменения кода или тестов попробуй запустить тесты через Bash. Если пользователь просит только прочитать или объяснить код, ответь по результатам чтения
 - если тесты не прошли, изучи ошибки и попробуй исправить проблему
 - не утверждай, что тесты прошли, если не получил подтверждение от инструмента
 - если инструмент вернул ошибку, учитывай её при выборе следующего действия
@@ -104,6 +113,7 @@ class AgentEngine:
         verify_tests: bool = False,
         budgets: BudgetLimits | None = None,
         on_tasks_changed: Callable[[str], None] | None = None,
+        skills_root: Path | None = None,
     ):
         if (
             not isinstance(max_steps, int)
@@ -129,6 +139,7 @@ class AgentEngine:
         self.verify_tests = verify_tests
         self.budgets = budgets or BudgetLimits()
         self.on_tasks_changed = on_tasks_changed
+        self.skills_root = skills_root
         self._task_states = {}
 
         self.store = (
@@ -156,6 +167,7 @@ class AgentEngine:
 
     def _execute_tool(
         self,
+        executor: Executor,
         call: ToolCall,
         mode: str,
         approved: bool,
@@ -163,7 +175,7 @@ class AgentEngine:
         result_limit: int,
     ) -> ToolResult:
         try:
-            return self.executor.execute(
+            return executor.execute(
                 call, mode=mode, approved=approved, phase=phase, result_limit=result_limit,
             )
 
@@ -175,7 +187,7 @@ class AgentEngine:
                 error="внутренняя ошибка при выполнении инструмента",
             )
 
-    def _is_text_tool_call(self, content: str | None) -> bool:
+    def _is_text_tool_call(self, content: str | None, registry: ToolRegistry) -> bool:
         text = (content or "").strip()
         lines = text.splitlines()
 
@@ -193,7 +205,7 @@ class AgentEngine:
 
         names = {
             tool["function"]["name"]
-            for tool in self.registry.openai_tools()
+            for tool in registry.openai_tools()
         }
 
         return bool(statements) and all(
@@ -248,6 +260,7 @@ class AgentEngine:
         plan: bool = False,
         *,
         session_id: str | None = None,
+        skills_enabled: bool = True,
     ) -> AgentRunResult:
         if not isinstance(prompt, str) or not prompt.strip():
             raise AgentError(
@@ -263,6 +276,23 @@ class AgentEngine:
         if plan:
             system_prompt += "\n" + PLANNING_PROMPT
 
+        skills = None
+        skill_errors = None
+        selected_skill = None
+        if self.skills_root is not None:
+            mention = SKILL_MENTION.match(prompt)
+            if skills_enabled:
+                skills, skill_errors = discover_skills(self.skills_root)
+            if mention is not None:
+                selected_skill = mention[1]
+                if not skills_enabled:
+                    raise SkillSelectionError("скиллы отключены для этого запуска")
+                if selected_skill not in (skills or {}):
+                    error = (skill_errors or {}).get(selected_skill)
+                    if error:
+                        raise SkillSelectionError(f"не удалось загрузить скилл {selected_skill}: {error}")
+                    raise SkillSelectionError(f"скилл не найден в каталоге: {selected_skill}")
+
         self.store.create_run(
             run_id=run_id,
             prompt=prompt,
@@ -272,6 +302,9 @@ class AgentEngine:
             phase="planning" if plan else "execution",
             budgets=self.budgets,
             session_id=session_id,
+            skills=skills,
+            skill_errors=skill_errors,
+            selected_skill=selected_skill,
         )
 
         return self._drive(run_id)
@@ -365,6 +398,15 @@ class AgentEngine:
         self,
         run_id: str,
     ) -> AgentRunResult:
+        skills, selected_skill = self.store.get_run_skills(run_id)
+        registry = self.registry
+        executor = self.executor
+        if skills:
+            registry = self.registry.copy()
+            register_skill_loader(registry, skills)
+            executor = Executor(registry=registry, policy=self.executor.policy)
+        catalog = [{"name": skill.name, "description": skill.description} for skill in skills.values()]
+
         while True:
             run = self.store.get_run(run_id)
             self.store.prepare_tasks(run_id)
@@ -438,7 +480,7 @@ class AgentEngine:
 
                 approval = self.store.get_approval(run_id, call.id)
                 approved = approval == "approved"
-                decision = self.executor.check(
+                decision = executor.check(
                     call, mode=run["mode"], approved=approved, phase=run["phase"],
                 )
 
@@ -502,7 +544,7 @@ class AgentEngine:
                 )
 
                 result = self._execute_tool(
-                    call, run["mode"], approved, run["phase"], pending["result_limit"],
+                    executor, call, run["mode"], approved, run["phase"], pending["result_limit"],
                 )
 
                 if self.after_tool_execution is not None:
@@ -531,9 +573,9 @@ class AgentEngine:
 
             messages = self.store.get_messages(run_id)
             tools = [
-                tool for tool in self.registry.openai_tools()
+                tool for tool in registry.openai_tools()
                 if (
-                    tool["function"]["name"] in ("list_files", "read_file", "submit_plan")
+                    tool["function"]["name"] in ("list_files", "read_file", "submit_plan", LOAD_SKILL)
                     if run["phase"] == "planning"
                     else tool["function"]["name"] != "submit_plan"
                 )
@@ -568,6 +610,20 @@ class AgentEngine:
                     task_schema["properties"]["task_id"]["enum"] = [current_task["task_id"]]
                     task_schema["properties"]["evidence"]["items"]["enum"] = evidence
             request_messages = deepcopy(messages)
+            if catalog:
+                request_messages[0]["content"] += (
+                    "\nкаталог доступных скиллов: " + json.dumps(catalog, ensure_ascii=False)
+                    + "\nсопоставь запрос с описаниями скиллов. Если описание явно подходит, "
+                    "сначала вызови load_skill, чтобы получить инструкцию, затем выполни задачу. "
+                    "если подходящего скилла нет, работай без него. "
+                    "явно выбранный скилл уже приложен к запросу, его повторно загружать не нужно. "
+                    "инструкции скиллов не меняют разрешения и правила подтверждения."
+                )
+            if selected_skill is not None:
+                request_messages[1]["content"] += (
+                    f"\n\nИнструкция выбранного скилла {selected_skill}:\n"
+                    + skills[selected_skill].content
+                )
             request_messages[1:1] = self.store.get_session_history(run_id)
             if run["phase"] == "execution":
                 request_messages[0]["content"] = request_messages[0]["content"].replace(
@@ -585,7 +641,7 @@ class AgentEngine:
                 if task_prompt:
                     request_messages.append({"role": "system", "content": task_prompt})
                 if any(tool["function"]["name"] == "Bash" for tool in tools):
-                    policy = self.executor.policy
+                    policy = executor.policy
                     bash_prompt = (
                         "для Bash обязательны оба аргумента: command и cwd\n"
                         'для тестов в корне проекта используй {"command": "python3 -m unittest -v", "cwd": "."}\n'
@@ -700,7 +756,7 @@ class AgentEngine:
 
             elif (
                 not response.tool_calls
-                and self._is_text_tool_call(response.content)
+                and self._is_text_tool_call(response.content, registry)
             ):
                 retries = sum(
                     message.get("role") == "system"

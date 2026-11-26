@@ -1,0 +1,33 @@
+test_discount (test_order.OrderTest.test_discount) ... FAIL
+test_invalid_discount (test_order.OrderTest.test_invalid_discount) ... 
+  test_invalid_discount (test_order.OrderTest.test_invalid_discount) (discount=-1) ... FAIL
+  test_invalid_discount (test_order.OrderTest.test_invalid_discount) (discount=101) ... FAIL
+
+======================================================================
+FAIL: test_discount (test_order.OrderTest.test_discount)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Users/macbook/PycharmProjects/Agent007/runs/level4-20261126-173148/trials/fix_discount/A3/workspace/test_order.py", line 8, in test_discount
+    self.assertEqual(calculate_total([100, 50], 10), 135)
+AssertionError: 140 != 135
+
+======================================================================
+FAIL: test_invalid_discount (test_order.OrderTest.test_invalid_discount) (discount=-1)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Users/macbook/PycharmProjects/Agent007/runs/level4-20261126-173148/trials/fix_discount/A3/workspace/test_order.py", line 13, in test_invalid_discount
+    with self.assertRaises(ValueError):
+AssertionError: ValueError not raised
+
+======================================================================
+FAIL: test_invalid_discount (test_order.OrderTest.test_invalid_discount) (discount=101)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Users/macbook/PycharmProjects/Agent007/runs/level4-20261126-173148/trials/fix_discount/A3/workspace/test_order.py", line 13, in test_invalid_discount
+    with self.assertRaises(ValueError):
+AssertionError: ValueError not raised
+
+----------------------------------------------------------------------
+Ran 2 tests in 0.002s
+
+FAILED (failures=3)

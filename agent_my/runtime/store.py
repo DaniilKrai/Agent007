@@ -10,6 +10,7 @@ from jsonschema import Draft202012Validator
 from agent_my.models import LLMResponse, ToolCall, ToolResult
 from .planning import PLAN_SCHEMA
 from .budgets import BudgetLimits, MIN_RESULT_BYTES, MAX_RESULT_BYTES, SIDE_EFFECT_TOOLS, limit_result, result_size
+from .skills import LOAD_SKILL, Skill
 from .tasks import TaskManager
 
 from datetime import datetime, timezone
@@ -81,6 +82,12 @@ class RunStore:
 
             CREATE INDEX IF NOT EXISTS events_run_seq
                 ON events(run_id, seq);
+
+            CREATE TABLE IF NOT EXISTS run_skills (
+                run_id TEXT PRIMARY KEY REFERENCES runs(run_id),
+                catalog TEXT NOT NULL,
+                selected_skill TEXT
+            );
 
             CREATE TABLE IF NOT EXISTS budgets (
                 run_id TEXT PRIMARY KEY REFERENCES runs(run_id),
@@ -378,6 +385,9 @@ class RunStore:
         budgets: BudgetLimits | None = None,
         *,
         session_id: str | None = None,
+        skills: dict[str, Skill] | None = None,
+        skill_errors: dict[str, str] | None = None,
+        selected_skill: str | None = None,
     ) -> None:
         if mode not in ("safe", "auto"):
             raise StoreError(
@@ -416,6 +426,17 @@ class RunStore:
 
             self._append_event(run_id, "run_started", {"mode": mode, "phase": phase})
 
+            if skills is not None:
+                self.db.execute(
+                    "INSERT INTO run_skills (run_id, catalog, selected_skill) VALUES (?, ?, ?)",
+                    (run_id, self._json({name: asdict(skill) for name, skill in skills.items()}), selected_skill),
+                )
+                self._append_event(run_id, "skills_discovered", {"names": list(skills)})
+                for name, error in (skill_errors or {}).items():
+                    self._append_event(run_id, "skill_error", {"name": name, "error": error})
+                if selected_skill is not None:
+                    self._append_event(run_id, "skill_loaded", {"name": selected_skill, "source": "user"})
+
             self._append_message(
                 run_id,
                 {
@@ -423,6 +444,16 @@ class RunStore:
                     "content": prompt,
                 },
             )
+
+    def get_run_skills(self, run_id: str) -> tuple[dict[str, Skill], str | None]:
+        row = self.db.execute(
+            "SELECT catalog, selected_skill FROM run_skills WHERE run_id = ?",
+            (run_id,),
+        ).fetchone()
+        if row is None:
+            return {}, None
+        skills = {name: Skill(**data) for name, data in json.loads(row["catalog"]).items()}
+        return skills, row["selected_skill"]
 
     def get_run(self, run_id: str) -> dict:
         row = self.db.execute(
@@ -1007,6 +1038,12 @@ class RunStore:
             )
 
             self.append_tool_result_event(run_id, result, executed=executed)
+            if executed and result.name == LOAD_SKILL and result.success and not result.truncated:
+                self._append_event(run_id, "skill_loaded", {
+                    "name": result.data["name"],
+                    "source": "model",
+                    "call_id": result.tool_call_id,
+                })
 
         return result
 
@@ -1426,6 +1463,7 @@ class RunStore:
                 "list_files",
                 "submit_plan",
                 "complete_task",
+                LOAD_SKILL,
             ):
                 raise StoreError(
                     "повторение этого инструмента небезопасно"

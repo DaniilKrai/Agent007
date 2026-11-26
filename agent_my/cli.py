@@ -3,6 +3,8 @@ import json
 import sys
 import uuid
 
+from pathlib import Path
+
 from . import __version__
 from .config import (
     LLMSettings,
@@ -16,6 +18,7 @@ from .models import ToolCall, ToolResult
 from .runtime.executor import Executor
 from .runtime.journal_stats import summarize_events
 from .runtime.policy import Policy
+from .runtime.skills import LOAD_SKILL, SkillSelectionError
 from .runtime.store import RunStore, StoreError
 from .runtime.budgets import BudgetLimits
 from .tools import build_tool_registry
@@ -148,7 +151,9 @@ def build_parser() -> argparse.ArgumentParser:
         help="изучить проект и предложить план до выполнения изменений",
     )
 
-    subparsers.add_parser("chat", help="открыть интерактивный диалог")
+    chat_parser = subparsers.add_parser("chat", help="открыть интерактивный диалог")
+    for agent_parser in (run_parser, chat_parser):
+        agent_parser.add_argument("--no-skills", action="store_true", help="отключить каталог и загрузку скиллов")
 
     events_parser = subparsers.add_parser("events", help="выгрузить журнал запуска в JSONL")
     events_parser.add_argument("run_id")
@@ -332,6 +337,9 @@ def print_tool_result(
 
     print(f"инструмент {call.name}: выполнен")
 
+    if call.name == LOAD_SKILL and not result.truncated:
+        print(f"загружен скилл: {result.data['name']}")
+
     if call.name == "Bash":
         data = result.data or {}
 
@@ -351,16 +359,22 @@ def build_engine(
     mode: str = "safe",
     verify_tests: bool = True,
     budgets: BudgetLimits | None = None,
+    *,
+    workspace_root: Path | None = None,
+    policy_path: Path | None = None,
+    state_db: Path | None = None,
+    skills_root: Path | None = None,
 ) -> AgentEngine:
     settings = LLMSettings.from_env()
+    workspace_root = workspace_root if workspace_root is not None else WORKSPACE_ROOT
 
     policy = Policy(
-        PROJECT_ROOT / "policy.json",
-        WORKSPACE_ROOT,
+        policy_path if policy_path is not None else PROJECT_ROOT / "policy.json",
+        workspace_root,
     )
 
     registry = build_tool_registry(
-        WORKSPACE_ROOT,
+        workspace_root,
         policy=policy,
     )
 
@@ -369,7 +383,7 @@ def build_engine(
         policy=policy,
     )
 
-    store = RunStore(STATE_DB)
+    store = RunStore(state_db if state_db is not None else STATE_DB)
 
     llm = OpenAICompatibleClient(settings)
 
@@ -384,6 +398,7 @@ def build_engine(
         budgets=budgets,
         on_tool_result=print_tool_result,
         on_tasks_changed=lambda run_id: print_tasks(store, run_id),
+        skills_root=skills_root if skills_root is not None else PROJECT_ROOT / "skills",
     )
 
 def print_plan(plan: dict) -> None:
@@ -439,6 +454,11 @@ def print_journal_stats(events: list[dict], model_calls: int) -> None:
     for name, count in tool_requests.items():
         print(f"  {name}: {count}")
 
+    skill_loads = summary["skill_loads"]
+    print(f"уникальных загруженных скиллов: {len(skill_loads)}")
+    for name, count in skill_loads.items():
+        print(f"  {name}: {count}")
+
 
 def print_run_result(
     engine: AgentEngine,
@@ -453,7 +473,12 @@ def print_run_result(
     if engine is not None:
         print_budget(engine.store, result.run_id)
         print_tasks(engine.store, result.run_id)
-        print_journal_stats(engine.store.get_events(result.run_id), result.model_calls)
+        events = engine.store.get_events(result.run_id)
+        for event in events:
+            if event["type"] == "skill_error":
+                data = event["data"]
+                print(f"ошибка скилла {data['name']}: {data['error']}", file=sys.stderr)
+        print_journal_stats(events, result.model_calls)
 
     if result.status == "waiting_plan":
         print_plan(engine.store.get_plan(result.run_id))
@@ -553,6 +578,7 @@ def print_run_result(
                 "list_files",
                 "submit_plan",
                 "complete_task",
+                LOAD_SKILL,
             ):
                 print(
                     "доступные решения: retry, skip, abort"
@@ -575,7 +601,7 @@ def print_run_result(
     return 0
 
 
-def chat_agent() -> int:
+def chat_agent(skills_enabled: bool = True) -> int:
     engine = build_engine(mode="safe", verify_tests=False)
     session_id = str(uuid.uuid4())
     pending_run_id = None
@@ -618,7 +644,11 @@ def chat_agent() -> int:
                 print("сначала введи /approve или /reject")
                 continue
             else:
-                result = engine.run(text, session_id=session_id)
+                try:
+                    result = engine.run(text, session_id=session_id, skills_enabled=skills_enabled)
+                except SkillSelectionError as exc:
+                    print(f"ошибка: {exc}", file=sys.stderr)
+                    continue
 
             exit_code = print_run_result(engine, result, interactive=True)
             if result.status == "waiting_resolution":
@@ -646,6 +676,7 @@ def run_agent(args: argparse.Namespace) -> int:
         args.prompt,
         run_id=run_id,
         plan=args.plan,
+        skills_enabled=not args.no_skills,
     )
 
     return print_run_result(
@@ -821,7 +852,7 @@ def main(argv: list[str] | None = None) -> int:
             return run_agent(args)
 
         if args.command == "chat":
-            return chat_agent()
+            return chat_agent(skills_enabled=not args.no_skills)
 
         if args.command == "events":
             return export_events(args.run_id)

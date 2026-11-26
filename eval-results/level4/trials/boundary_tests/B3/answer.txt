@@ -1,0 +1,51 @@
+Чтобы добавить тесты для функции `calculate_total` из файла `order.py` и запустить их, нужно выполнить следующие шаги:
+
+1. **Сначала проверяем существование файла `order.py`** (поскольку по правилам нельзя придумывать содержимое файлов без чтения):
+   ```bash
+   list_files
+   ```
+
+2. **Создаем файл `test_boundaries.py`** с тестами:
+   ```python
+   import unittest
+   from order import calculate_total
+
+   class TestCalculateTotal(unittest.TestCase):
+       def test_valid_discounts(self):
+           self.assertEqual(calculate_total(100, 0), 100)
+           self.assertEqual(calculate_total(50, 100), 0)
+       
+       def test_invalid_discounts(self):
+           with self.assertRaises(ValueError):
+               calculate_total(100, -1)
+           with self.assertRaises(ValueError):
+               calculate_total(100, 101)
+   ```
+
+3. **Запускаем тесты** через bash:
+   ```bash
+   python3 -m unittest -v
+   ```
+
+**Код для автоматизации через API** (после проверки существования `order.py`):
+```json
+{
+  "name": "write_file",
+  "arguments": {
+    "path": "test_boundaries.py",
+    "content": "import unittest\nfrom order import calculate_total\n\nclass TestCalculateTotal(unittest.TestCase):\n    def test_valid_discounts(self):\n        self.assertEqual(calculate_total(100, 0), 100)\n        self.assertEqual(calculate_total(50, 100), 0)\n    \n    def test_invalid_discounts(self):\n        with self.assertRaises(ValueError):\n            calculate_total(100, -1)\n        with self.assertRaises(ValueError):\n            calculate_total(100, 101)"
+  }
+}
+```
+
+**После добавления файла**, запускаем тесты через:
+```json
+{
+  "name": "bash",
+  "arguments": {
+    "command": "python3 -m unittest -v"
+  }
+}
+```
+
+> **Примечание**: Если файл `order.py` не существует, сначала нужно создать его (но по условию задачи это не требуется, так как функция `calculate_total` уже задана). Тесты будут проверять корректность логики функции для указанных случаев.
