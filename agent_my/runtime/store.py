@@ -537,6 +537,13 @@ class RunStore:
         ).fetchone()
         return dict(row)
 
+    def get_session_runs(self, session_id: str) -> list[dict]:
+        rows = self.db.execute(
+            "SELECT run_id, status, model_calls, tool_calls FROM runs WHERE session_id = ? ORDER BY rowid",
+            (session_id,),
+        )
+        return [dict(row) for row in rows]
+
     def _append_event(self, run_id: str, event_type: str, data: dict) -> None:
         run = self.get_run(run_id)
         self.db.execute(

@@ -3,6 +3,7 @@ import json
 import sys
 import uuid
 
+from collections import defaultdict
 from pathlib import Path
 
 from . import __version__
@@ -15,6 +16,7 @@ from .config import (
 from .engine import AgentEngine, AgentError
 from .llm import LLMError, OpenAICompatibleClient
 from .models import ToolCall, ToolResult
+from .runtime.doctor import analyze_run
 from .runtime.executor import Executor
 from .runtime.journal_stats import summarize_events
 from .runtime.mcp_client import register_mcp_tools
@@ -158,6 +160,9 @@ def build_parser() -> argparse.ArgumentParser:
 
     events_parser = subparsers.add_parser("events", help="выгрузить журнал запуска в JSONL")
     events_parser.add_argument("run_id")
+
+    doctor_parser = subparsers.add_parser("doctor", help="разобрать журнал сохранённой сессии")
+    doctor_parser.add_argument("session_id")
 
     resume_parser = subparsers.add_parser(
         "resume",
@@ -856,6 +861,52 @@ def export_events(run_id: str) -> int:
         store.close()
 
 
+def diagnose_session(session_id: str) -> int:
+    store = RunStore(STATE_DB)
+    try:
+        runs = store.get_session_runs(session_id)
+        if not runs:
+            raise StoreError(f"сессия не найдена: {session_id}")
+        events = store.get_events(session_id=session_id)
+    finally:
+        store.close()
+
+    print(f"сессия: {session_id}")
+    print(f"запусков: {len(runs)}")
+    print("расход доктора: 0 обращений к модели")
+    print("статистика сессии")
+    model_calls = sum(run["model_calls"] for run in runs)
+    print(f"обращений агента к модели: {model_calls}")
+    print_journal_stats(events, model_calls)
+
+    by_run = defaultdict(list)
+    for event in events:
+        by_run[event["run_id"]].append(event)
+
+    for run in runs:
+        run_id = run["run_id"]
+        run_events = by_run[run_id]
+        print(f"\nзапуск {run_id} ({run['status']})")
+        print(f"обращений к модели: {run['model_calls']}")
+        print(f"вызовов инструментов по счётчику запуска: {run['tool_calls']}")
+        print_journal_stats(run_events, run["model_calls"])
+
+        diagnosis = analyze_run(run, run_events)
+        for limitation in diagnosis["limitations"]:
+            print(f"ограничение: {limitation}")
+        if not diagnosis["findings"]:
+            print("по доступным событиям находок нет")
+        for finding in diagnosis["findings"]:
+            print(f"находка {finding['rule']}, run_id={finding['run_id']}")
+            print(f"  {finding['message']}")
+            print(f"  события: {', '.join(finding['event_ids'])}")
+            for label, count in finding["counts"].items():
+                print(f"  {label}: {count}")
+            print(f"  предложение: {finding['suggestion']}")
+
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
@@ -872,6 +923,9 @@ def main(argv: list[str] | None = None) -> int:
 
         if args.command == "events":
             return export_events(args.run_id)
+
+        if args.command == "doctor":
+            return diagnose_session(args.session_id)
 
         if args.command == "plan":
             return show_plan(args.run_id)
