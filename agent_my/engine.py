@@ -114,6 +114,7 @@ class AgentEngine:
         budgets: BudgetLimits | None = None,
         on_tasks_changed: Callable[[str], None] | None = None,
         skills_root: Path | None = None,
+        mcp_errors: list[tuple[str, str]] | None = None,
     ):
         if (
             not isinstance(max_steps, int)
@@ -140,6 +141,7 @@ class AgentEngine:
         self.budgets = budgets or BudgetLimits()
         self.on_tasks_changed = on_tasks_changed
         self.skills_root = skills_root
+        self.mcp_errors = tuple(mcp_errors or ())
         self._task_states = {}
 
         self.store = (
@@ -305,6 +307,7 @@ class AgentEngine:
             skills=skills,
             skill_errors=skill_errors,
             selected_skill=selected_skill,
+            mcp_errors=self.mcp_errors,
         )
 
         return self._drive(run_id)

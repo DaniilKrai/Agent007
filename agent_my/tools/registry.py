@@ -13,6 +13,7 @@ class RegisteredTool:
     description: str
     parameters: dict[str, Any]
     handler: Callable[..., dict]
+    is_mcp: bool = False
 
 
 class ToolRegistry:
@@ -30,6 +31,8 @@ class ToolRegistry:
         description: str,
         parameters: dict[str, Any],
         handler: Callable[..., dict],
+        *,
+        is_mcp: bool = False,
     ) -> None:
         if name in self._tools:
             raise ValueError(f"инструмент уже зарегистрирован: {name}")
@@ -51,7 +54,12 @@ class ToolRegistry:
             description=description,
             parameters=parameters,
             handler=handler,
+            is_mcp=is_mcp,
         )
+
+    def is_mcp_tool(self, name: str) -> bool:
+        tool = self._tools.get(name)
+        return tool is not None and tool.is_mcp
 
     def openai_tools(self) -> list[dict]:
         result = []
@@ -151,7 +159,7 @@ class ToolRegistry:
 
         try:
             arguments = dict(call.arguments)
-            if result_limit is not None:
+            if result_limit is not None and not tool.is_mcp:
                 arguments["result_limit"] = result_limit
             data = tool.handler(**arguments)
 

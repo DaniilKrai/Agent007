@@ -17,6 +17,7 @@ from .llm import LLMError, OpenAICompatibleClient
 from .models import ToolCall, ToolResult
 from .runtime.executor import Executor
 from .runtime.journal_stats import summarize_events
+from .runtime.mcp_client import register_mcp_tools
 from .runtime.policy import Policy
 from .runtime.skills import LOAD_SKILL, SkillSelectionError
 from .runtime.store import RunStore, StoreError
@@ -364,6 +365,8 @@ def build_engine(
     policy_path: Path | None = None,
     state_db: Path | None = None,
     skills_root: Path | None = None,
+    mcp_enabled: bool = True,
+    mcp_config_path: Path | None = None,
 ) -> AgentEngine:
     settings = LLMSettings.from_env()
     workspace_root = workspace_root if workspace_root is not None else WORKSPACE_ROOT
@@ -377,6 +380,13 @@ def build_engine(
         workspace_root,
         policy=policy,
     )
+
+    mcp_errors = []
+    mcp_config = mcp_config_path if mcp_config_path is not None else PROJECT_ROOT / "mcp.json"
+    if mcp_enabled and mcp_config.is_file():
+        mcp_errors = register_mcp_tools(registry, mcp_config)
+        for server, error in mcp_errors:
+            print(f"[mcp] {server}: {error}", file=sys.stderr)
 
     executor = Executor(
         registry=registry,
@@ -399,6 +409,7 @@ def build_engine(
         on_tool_result=print_tool_result,
         on_tasks_changed=lambda run_id: print_tasks(store, run_id),
         skills_root=skills_root if skills_root is not None else PROJECT_ROOT / "skills",
+        mcp_errors=mcp_errors,
     )
 
 def print_plan(plan: dict) -> None:
@@ -458,6 +469,11 @@ def print_journal_stats(events: list[dict], model_calls: int) -> None:
     print(f"уникальных загруженных скиллов: {len(skill_loads)}")
     for name, count in skill_loads.items():
         print(f"  {name}: {count}")
+
+    if summary["mcp_calls"]:
+        print("запросы MCP по серверу и инструменту")
+        for name, count in summary["mcp_calls"].items():
+            print(f"  {name}: {count}")
 
 
 def print_run_result(

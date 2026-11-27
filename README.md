@@ -52,6 +52,25 @@ python -m evals.level4
 - [Разбор A/B](eval-results/level4/analysis.md)
 - Демо: [выбор скилла](eval-results/level4/demo/01-skill-selection.png), [уточнение и статистика](eval-results/level4/demo/02-follow-up-and-stats.png), [запись](eval-results/level4/demo/session.cast), [журнал](eval-results/level4/demo/events.jsonl)
 
+## MCP
+
+Серверы настраиваются в `mcp.json`. Поддерживаются локальные серверы `stdio` с разрешёнными инструментами чтения. Сервер `test-logs` читает только `mcp_data/test_failures.json`. Его код находится в `agent_my/mcp_servers/test_logs.py` и использует Python SDK MCP 1.x.
+
+```bash
+python scripts/check_mcp.py
+python -m agent_my run 'Получи диагностику test_discount через MCP и назови ожидаемое и фактическое значения. /no_think' --no-verify-tests
+```
+
+Первая команда проверяет сервер без модели. Вторая показывает вызов агента. В `tool_call` и `tool_result` сохраняются `server`, `tool` и `call_id`. `/stats` считает запросы, включая отклонённые, по серверу и инструменту. Для исходной серии уровня 4 MCP отключён.
+
+Чтобы провести отдельную серию уровня 5, запустите:
+
+```bash
+python -m evals.level4 --with-mcp --output eval-results/level5
+```
+
+Этот режим сохраняет конфиг, код MCP-сервера и данные в `inputs/` новой серии. A и B используют один снимок. В сценарии `fix_discount` столбец `MCP` проверяет, что агент прочитал диагностику до первой записи файла, а столбец `Результат` показывает прохождение исходных тестов.
+
 ## Пример исправления кода
 
 рабочий проект находится в creating_space, там лежат order.py и test_order.py

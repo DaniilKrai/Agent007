@@ -24,6 +24,7 @@ from agent_my.runtime.store import RunStore, StoreError
 
 
 ROOT = Path(__file__).resolve().parent
+MCP_TOOL = "mcp__test-logs__get_test_failure"
 CASES = {
     "fix_discount": ("investigate-test-failure", {"read_file", "write_file", "Bash"}),
     "boundary_tests": ("add-boundary-tests", {"read_file", "write_file", "Bash"}),
@@ -43,6 +44,7 @@ def write_jsonl(path: Path, rows: list[dict]) -> None:
 
 
 def execute_agent(trial_dir: Path, inputs: Path, prompt: str, run_id: str, session_id: str, enabled: bool) -> None:
+    mcp_config = inputs / "mcp.json"
     engine = build_engine(
         max_steps=MAX_MODEL_CALLS,
         mode="auto",
@@ -52,6 +54,8 @@ def execute_agent(trial_dir: Path, inputs: Path, prompt: str, run_id: str, sessi
         policy_path=inputs / "policy.json",
         state_db=trial_dir / "run.sqlite3",
         skills_root=inputs / "skills",
+        mcp_enabled=mcp_config.is_file(),
+        mcp_config_path=mcp_config,
     )
     os.environ.pop("OPENAI_API_KEY", None)
     try:
@@ -91,6 +95,24 @@ def check_tools(events: list[dict], required: set[str], enabled: bool) -> bool:
         default=-1,
     )
     return "Bash" not in required or successful["Bash"] > last_write
+
+
+def check_mcp_diagnosis(events: list[dict]) -> bool:
+    requested = set()
+    for event in events:
+        data = event["data"]
+        if event["type"] == "tool_call" and data["name"] == MCP_TOOL:
+            if data["arguments"] == {"test_name": "test_discount"}:
+                requested.add(data["call_id"])
+        if event["type"] != "tool_result" or not data["executed"]:
+            continue
+        if data["name"] == "write_file":
+            return False
+        if data["name"] == MCP_TOOL and data["call_id"] in requested and data["success"] and not data["truncated"]:
+            result = data["result"] or {}
+            if result.get("expected") == 135 and result.get("actual") == 140:
+                return True
+    return False
 
 
 def check_outcome(case_dir: Path, trial_dir: Path) -> bool:
@@ -176,6 +198,9 @@ def run_trial(output: Path, case_id: str, variant: str, trial: int, timeout: int
     stats = summarize_events(events, run["model_calls"] if run else 0)
     skills = stats["skill_loads"]
     expected_skill, required_tools = CASES[case_id]
+    mcp_required = case_id == "fix_discount" and (inputs / "mcp.json").is_file()
+    if mcp_required:
+        required_tools = required_tools | {MCP_TOOL}
     expected_skills = {expected_skill} if expected_skill else set()
     model_responded = any(event["type"] == "model_response" for event in events)
     outcome_pass = check_outcome(case_dir, trial_dir)
@@ -186,7 +211,8 @@ def run_trial(output: Path, case_id: str, variant: str, trial: int, timeout: int
         "routing_pass_or_na": model_responded and set(skills) == expected_skills if enabled else "n/a",
         "tools_pass": check_tools(events, required_tools, enabled),
         "input_tokens": stats["input_tokens"], "output_tokens": stats["output_tokens"],
-        "skill_activations": skills, "tool_calls": stats["tool_requests"], "mcp_calls": {},
+        "skill_activations": skills, "tool_calls": stats["tool_requests"], "mcp_calls": stats["mcp_calls"],
+        "mcp_pass_or_na": check_mcp_diagnosis(events) if mcp_required else "n/a",
         "error": error, "events": log_path.relative_to(output).as_posix(),
         "check": (trial_dir / "check.txt").relative_to(output).as_posix(),
     }
@@ -204,8 +230,8 @@ def token_summary(rows: list[dict], field: str) -> str:
 def write_report(output: Path, rows: list[dict]) -> None:
     lines = ["# Сравнение со скиллами и без них", "", HYPOTHESIS, "",
              f"Завершено попыток: {len(rows)}/18.", "",
-             "| Сценарий | Версия | Результат | Выбор скилла | Инструменты | Средние входные | Средние выходные | Ошибки |",
-             "|---|---|---|---|---|---|---|---|"]
+             "| Сценарий | Версия | Результат | Выбор скилла | Инструменты | MCP | Средние входные | Средние выходные | Ошибки |",
+             "|---|---|---|---|---|---|---|---|---|"]
     counts = {}
     for case_id in CASES:
         for variant in ("A", "B"):
@@ -216,8 +242,10 @@ def write_report(output: Path, rows: list[dict]) -> None:
             counts[case_id, variant] = outcome
             routing = "n/a" if variant == "A" else f"{sum(row['routing_pass_or_na'] for row in group)}/{len(group)}"
             tools = sum(row["tools_pass"] for row in group)
+            mcp_checks = [row["mcp_pass_or_na"] for row in group if row["mcp_pass_or_na"] != "n/a"]
+            mcp = f"{sum(mcp_checks)}/{len(mcp_checks)}" if mcp_checks else "n/a"
             errors = sum(row["error"] is not None for row in group)
-            lines.append(f"| {case_id} | {variant} | {outcome}/{len(group)} | {routing} | {tools}/{len(group)} | "
+            lines.append(f"| {case_id} | {variant} | {outcome}/{len(group)} | {routing} | {tools}/{len(group)} | {mcp} | "
                          f"{token_summary(group, 'input_tokens')} | {token_summary(group, 'output_tokens')} | {errors} |")
 
     if len(rows) == 18:
@@ -238,18 +266,18 @@ def write_report(output: Path, rows: list[dict]) -> None:
             lines.append(f"- [{row['variant']}1]({row['events']}) — {sequence}. Проверка результата {result}.")
 
     lines.extend(["", "## Попытки", "",
-                  "| Сценарий | Попытка | Состояние | Результат | Скиллы | Вызовы | Проверка |",
-                  "|---|---|---|---|---|---|---|"])
+                  "| Сценарий | Попытка | Состояние | Результат | Скиллы | Вызовы | MCP | Проверка |",
+                  "|---|---|---|---|---|---|---|---|"])
     for row in rows:
         label = f"{row['variant']}{row['trial']}"
         skills = ", ".join(f"{name} × {count}" for name, count in row["skill_activations"].items()) or "—"
         tools = ", ".join(f"{name} × {count}" for name, count in row["tool_calls"].items()) or "—"
         lines.append(f"| {row['case_id']} | [{label}]({row['events']}) | {row['status']} | {row['outcome_pass']} | "
-                     f"{skills} | {tools} | [вывод]({row['check']}) |")
+                     f"{skills} | {tools} | {row['mcp_pass_or_na']} | [вывод]({row['check']}) |")
     (output / "summary.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
 
 
-def run_suite(output: Path, timeout: int) -> list[dict]:
+def run_suite(output: Path, timeout: int, *, with_mcp: bool = False) -> list[dict]:
     model = LLMSettings.from_env().model
     for source in (ROOT / "cases", PROJECT_ROOT / "skills"):
         if output.is_relative_to(source):
@@ -260,16 +288,30 @@ def run_suite(output: Path, timeout: int) -> list[dict]:
     copytree(ROOT / "cases", inputs / "cases", ignore=ignored)
     copytree(PROJECT_ROOT / "skills", inputs / "skills", ignore=ignored)
     copy2(ROOT / "policy.json", inputs / "policy.json")
+    dependencies = ["openai", "jsonschema", "PyYAML"]
+    if with_mcp:
+        copy2(ROOT / "mcp" / "mcp.json", inputs / "mcp.json")
+        copy2(ROOT / "mcp" / "fix_discount_prompt.txt", inputs / "cases" / "fix_discount" / "prompt.txt")
+        copy2(PROJECT_ROOT / "agent_my" / "mcp_servers" / "test_logs.py", inputs / "test_logs_server.py")
+        copy2(PROJECT_ROOT / "mcp_data" / "test_failures.json", inputs / "test_failures.json")
+        dependencies.append("mcp")
     write_json(output / "manifest.json", {
         "hypothesis": HYPOTHESIS,
         "model": model, "model_sampling": "provider_defaults",
         "python": platform.python_version(),
-        "dependencies": {package: version(package) for package in ("openai", "jsonschema", "PyYAML")},
+        "dependencies": {package: version(package) for package in dependencies},
         "mode": "auto", "verify_tests": False, "max_model_calls": MAX_MODEL_CALLS,
         "budgets": asdict(BUDGETS), "trial_timeout_seconds": timeout,
+        "mcp_enabled": with_mcp,
         "variants": {"A": {"skills_enabled": False}, "B": {"skills_enabled": True}},
-        "criteria": {case: {"expected_skill": skill, "required_tools": sorted(tools)}
-                     for case, (skill, tools) in CASES.items()},
+        "criteria": {
+            case: {
+                "expected_skill": skill,
+                "required_tools": sorted(tools | {MCP_TOOL}) if with_mcp and case == "fix_discount" else sorted(tools),
+                "mcp_diagnosis_before_write": with_mcp and case == "fix_discount",
+            }
+            for case, (skill, tools) in CASES.items()
+        },
         "sha256": {path.relative_to(inputs).as_posix(): hashlib.sha256(path.read_bytes()).hexdigest()
                    for path in sorted(inputs.rglob("*")) if path.is_file()},
     })
@@ -291,15 +333,17 @@ def run_suite(output: Path, timeout: int) -> list[dict]:
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="Провести 18 попыток A/B для уровня 4")
-    default_output = PROJECT_ROOT / "runs" / datetime.now(timezone.utc).strftime("level4-%Y%m%d-%H%M%S")
-    parser.add_argument("--output", type=Path, default=default_output, help="новая папка результатов")
+    parser = argparse.ArgumentParser(description="Провести 18 попыток A/B с MCP или без него")
+    parser.add_argument("--output", type=Path, help="новая папка результатов")
     parser.add_argument("--trial-timeout", type=int, default=240, help="лимит одной попытки в секундах")
+    parser.add_argument("--with-mcp", action="store_true", help="включить MCP в A и B")
     args = parser.parse_args()
     if args.trial_timeout <= 0:
         parser.error("--trial-timeout должен быть положительным")
+    level = 5 if args.with_mcp else 4
+    default_output = PROJECT_ROOT / "runs" / datetime.now(timezone.utc).strftime(f"level{level}-%Y%m%d-%H%M%S")
     try:
-        run_suite(args.output.resolve(), args.trial_timeout)
+        run_suite((args.output or default_output).resolve(), args.trial_timeout, with_mcp=args.with_mcp)
     except (OSError, ValueError) as exc:
         parser.exit(1, f"Ошибка подготовки eval: {exc}\n")
     return 0

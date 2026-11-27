@@ -96,7 +96,10 @@ class Executor:
                     path=call.arguments["path"],
                 )
 
-            elif call.name not in ("submit_plan", "complete_task", LOAD_SKILL):
+            elif (
+                call.name not in ("submit_plan", "complete_task", LOAD_SKILL)
+                and not self.registry.is_mcp_tool(call.name)
+            ):
                 raise PermissionError(
                     f"инструмент не разрешён: {call.name}"
                 )

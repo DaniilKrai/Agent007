@@ -1,0 +1,10 @@
+{
+  "mcpServers": {
+    "test-logs": {
+      "command": "python",
+      "args": ["-m", "agent_my.mcp_servers.test_logs"],
+      "timeout_seconds": 15,
+      "allowed_tools": ["get_test_failure"]
+    }
+  }
+}

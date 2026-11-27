@@ -10,6 +10,7 @@ from jsonschema import Draft202012Validator
 from agent_my.models import LLMResponse, ToolCall, ToolResult
 from .planning import PLAN_SCHEMA
 from .budgets import BudgetLimits, MIN_RESULT_BYTES, MAX_RESULT_BYTES, SIDE_EFFECT_TOOLS, limit_result, result_size
+from .mcp_client import mcp_tool_identity
 from .skills import LOAD_SKILL, Skill
 from .tasks import TaskManager
 
@@ -388,6 +389,7 @@ class RunStore:
         skills: dict[str, Skill] | None = None,
         skill_errors: dict[str, str] | None = None,
         selected_skill: str | None = None,
+        mcp_errors: Sequence[tuple[str, str]] = (),
     ) -> None:
         if mode not in ("safe", "auto"):
             raise StoreError(
@@ -425,6 +427,9 @@ class RunStore:
             )
 
             self._append_event(run_id, "run_started", {"mode": mode, "phase": phase})
+
+            for server, error in mcp_errors:
+                self._append_event(run_id, "mcp_connection_error", {"server": server, "error": error})
 
             if skills is not None:
                 self.db.execute(
@@ -590,6 +595,7 @@ class RunStore:
             "result": result.data,
             "error": result.error,
             "truncated": result.truncated,
+            **mcp_tool_identity(result.name),
         })
 
     def record_model_error(self, run_id: str, error: str) -> None:
@@ -703,6 +709,7 @@ class RunStore:
                     "call_id": call.id,
                     "name": call.name,
                     "arguments": call.arguments,
+                    **mcp_tool_identity(call.name),
                 })
 
             allowance = self._admit_batch(run_id, response.tool_calls)
