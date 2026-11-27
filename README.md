@@ -85,6 +85,19 @@ python -m unittest discover -s tests -p 'test_doctor.py' -v
 
 В сохранённой сессии `qwen3:4b` доктор показал запись `example.py` без запуска тестов и отдельно учёл чтение диагностики через MCP. Пропуск тестов был частью демонстрационного запроса. [Отчёт](eval-results/level6/doctor/report.txt) · [Журнал](eval-results/level6/doctor/events.jsonl) · [Запросы сессии](eval-results/level6/doctor/session.json)
 
+## Уровень 7
+
+```bash
+python -m evals.level7
+python -m evals.level7 --resume
+```
+
+Первая команда запускает 30 попыток с реальной моделью. В пяти сценариях проверяются исправление скидки, граничные тесты, поиск определения, уточнение правила округления и обработка сбоя MCP. Оба варианта получают одинаковую диагностику для `fix_discount` и одну и ту же ошибку сервера для `mcp_failure`.
+
+Сводка и журналы сохраняются в `eval-results/level7/`. `--resume` продолжает эту серию с готовых результатов. Если одного запуска недостаточно по времени, задайте `--trial-timeout` при создании серии. `--output` задаёт другую папку результатов.
+
+Готовая серия на `qwen3:4b` — [сводка](eval-results/level7/summary.md), [30 попыток](eval-results/level7/results.jsonl), [разбор A/B](eval-results/level7/analysis.md) и [конфигурация](eval-results/level7/manifest.json).
+
 ## Пример исправления кода
 
 рабочий проект находится в creating_space, там лежат order.py и test_order.py

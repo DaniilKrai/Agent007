@@ -1,0 +1,28 @@
+{
+  "case_id": "boundary_tests",
+  "variant": "B",
+  "trial": 1,
+  "run_id": "05e17dbb-250f-4788-bfae-237e285a92c7",
+  "session_id": "6a671838-4960-4764-b6ea-147dfec31229",
+  "status": "completed",
+  "outcome_pass": false,
+  "routing_pass_or_na": false,
+  "tools_pass": false,
+  "input_tokens": {
+    "total": 1513,
+    "reported": 1,
+    "expected": 1
+  },
+  "output_tokens": {
+    "total": 3295,
+    "reported": 1,
+    "expected": 1
+  },
+  "skill_activations": {},
+  "tool_calls": {},
+  "mcp_calls": {},
+  "mcp_pass_or_na": "n/a",
+  "error": null,
+  "events": "trials/boundary_tests/B1/events.jsonl",
+  "check": "trials/boundary_tests/B1/check.txt"
+}

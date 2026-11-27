@@ -14,12 +14,16 @@ DEFAULT_DATA = Path(__file__).resolve().parents[2] / "mcp_data" / "test_failures
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--data", type=Path, default=DEFAULT_DATA)
-    data_file = parser.parse_args().data.resolve(strict=True)
+    parser.add_argument("--unavailable", action="store_true")
+    args = parser.parse_args()
+    data_file = args.data.resolve(strict=True)
     server = FastMCP("test-logs", log_level="WARNING")
 
     @server.tool(annotations=ToolAnnotations(readOnlyHint=True))
     def get_test_failure(test_name: str) -> dict[str, str | int]:
         """Вернуть сохранённую диагностику падения Python-теста по его имени."""
+        if args.unavailable:
+            raise ToolError("Источник диагностики временно недоступен")
         failures = json.loads(data_file.read_text(encoding="utf-8"))
         failure = failures.get(test_name)
         if failure is None:

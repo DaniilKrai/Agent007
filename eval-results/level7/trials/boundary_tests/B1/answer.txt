@@ -1,0 +1,35 @@
+Первым делом создадим файл тестов `test_boundaries.py` с заданными тестами для проверки граничных случаев:
+
+```json
+{
+  "name": "write_file",
+  "arguments": {
+    "path": "test_boundaries.py",
+    "content": "import unittest\nfrom order import calculate_total\n\nclass TestCalculateTotal(unittest.TestCase):\n    def test_price_100_discount_0_percent(self):\n        self.assertEqual(calculate_total(100, 0), 100)\n    \n    def test_price_50_discount_100_percent(self):\n        self.assertEqual(calculate_total(50, 100), 0)\n    \n    def test_negative_discount_minus_1_percent(self):\n        with self.assertRaises(ValueError):\n            calculate_total(100, -1)\n    \n    def test_discount_over_100_percent(self):\n        with self.assertRaises(ValueError):\n            calculate_total(100, 101)"
+  }
+}
+```
+
+После создания файла запустим тесты через командную строку:
+
+```json
+{
+  "name": "Bash",
+  "arguments": {
+    "command": "python3 -m unittest -v",
+    "cwd": "."
+  }
+}
+```
+
+Эти шаги гарантируют, что:
+1. Тесты для граничных случаев корректно добавлены в проект
+2. Проверяются все требуемые условия (скидка 0%, 100%, отрицательная скидка, скидка > 100%)
+3. Тесты запускаются в корневой директории проекта
+
+Ожидаемый результат выполнения тестов:
+- Все тесты должны пройти без ошибок
+- Для скидки 100% тест должен вернуть 0
+- Для скидок вне допустимого диапазона (отрицательные и >100%) должны возникать ошибки ValueError
+
+Если тесты не проходят, потребуется проверка логики в файле `order.py`, но по условию задачи код функции должен сохраняться без изменений.

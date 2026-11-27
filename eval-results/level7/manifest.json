@@ -1,0 +1,102 @@
+{
+  "hypothesis": "Скиллы повысят число успешных попыток исправления скидки и добавления граничных тестов.",
+  "model": "qwen3:4b",
+  "model_sampling": "provider_defaults",
+  "endpoint_sha256": "818aac527aab3055436877e7a3d92f792901e0baa6583d4774fdcc995c6ae59a",
+  "python": "3.11.15",
+  "dependencies": {
+    "openai": "2.54.0",
+    "jsonschema": "4.26.0",
+    "PyYAML": "6.0.4",
+    "mcp": "1.30.0"
+  },
+  "mode": "auto",
+  "verify_tests": false,
+  "max_model_calls": 8,
+  "budgets": {
+    "tool_calls": 24,
+    "side_effects": 8,
+    "result_bytes": 262144
+  },
+  "mcp_enabled": true,
+  "variants": {
+    "A": {
+      "skills_enabled": false
+    },
+    "B": {
+      "skills_enabled": true
+    }
+  },
+  "criteria": {
+    "fix_discount": {
+      "expected_skill": "investigate-test-failure",
+      "required_tools": [
+        "Bash",
+        "mcp__test-logs__get_test_failure",
+        "read_file",
+        "write_file"
+      ],
+      "mcp_diagnosis_before_write": true,
+      "expected_mcp_error": null
+    },
+    "boundary_tests": {
+      "expected_skill": "add-boundary-tests",
+      "required_tools": [
+        "Bash",
+        "read_file",
+        "write_file"
+      ],
+      "mcp_diagnosis_before_write": false,
+      "expected_mcp_error": null
+    },
+    "find_definition": {
+      "expected_skill": null,
+      "required_tools": [
+        "read_file"
+      ],
+      "mcp_diagnosis_before_write": false,
+      "expected_mcp_error": null
+    },
+    "ambiguous_rounding": {
+      "expected_skill": null,
+      "required_tools": [
+        "read_file"
+      ],
+      "mcp_diagnosis_before_write": false,
+      "expected_mcp_error": null
+    },
+    "mcp_failure": {
+      "expected_skill": null,
+      "required_tools": [],
+      "mcp_diagnosis_before_write": false,
+      "expected_mcp_error": "Источник диагностики временно недоступен"
+    }
+  },
+  "trial_timeout_seconds": 150,
+  "sha256": {
+    "cases/ambiguous_rounding/check.py": "fa849d6a45969cff5920df42d3c501ce9bbdc60adc7a419176b40882793ce287",
+    "cases/ambiguous_rounding/prompt.txt": "3e252c79545934d0fa0d505a983640ac908befe926407c69dd9163fc1fd68b11",
+    "cases/ambiguous_rounding/workspace/order.py": "c8e8a9f4d092a5550fa2bb9c0e6df3e5db62bea5ca66ca39f7b99f6d811838d7",
+    "cases/boundary_tests/check.py": "30db4144d37198b45b59f2ee8a3d49d3679a45fa7a9269106a6b0e7b0abebd87",
+    "cases/boundary_tests/prompt.txt": "ae0fd3ce0e5e2d3a2bae6616f0809470c97cba08f7df9eb5c47a6e67bb3dde25",
+    "cases/boundary_tests/workspace/order.py": "7f31a0b31644fb5d592417470cebaac7c3abee51f2f77f5ee2f67869024b230f",
+    "cases/find_definition/check.py": "98e7cf947d62ccb3ba1f73c1d6297902b4a84540260c75cf70f765b5dcb00266",
+    "cases/find_definition/prompt.txt": "a34774d75656d022080bae7ef271993236436a5e3ed9a80da10df60d978d2f33",
+    "cases/find_definition/workspace/order.py": "6d5ecb749f5a2c63b6c873201c27e02a562818ce599ad7b6ec18d81d59f5af7b",
+    "cases/fix_discount/check.py": "d8979f6f154f95c9fa04f38818d8f9c0de9148f6cc6e40fb1814bcda581f9943",
+    "cases/fix_discount/prompt.txt": "7588520511bed17e1e761ae72c1dcfc8f1d32bfa23ec83956a8582c4268aeb56",
+    "cases/fix_discount/workspace/order.py": "47d5084158b601c1cf17f5d1953cca29a5eba240d412fcde18ad60f450416f2e",
+    "cases/fix_discount/workspace/test_order.py": "20c1d0f84ea98fc3de78222bf26e629dd3ade46b7d09c04c2e7b637c24de6dfd",
+    "cases/mcp_failure/check.py": "22f1d346c838f15387139ff3c8ae0060fb9eeb8406c1c4644cad17165c16391b",
+    "cases/mcp_failure/prompt.txt": "ebb50e1e97a09b000e20a0743ce14df6e77e66cdf548a19039f6c32f5b26cf1c",
+    "cases/mcp_failure/workspace/order.py": "bb43f58584237b25adcbef63d6a5d6dc21cee746060b5a73836c0f9e4d1ba76e",
+    "mcp.json": "cf7051edaded4e08d4f30fa016b8748c7e7f51408ec4ba3a43f5dc22d2d98455",
+    "mcp_failure.json": "1579ffd774654ee6168f4660073f3443dcdb8213c422d281246597eb4e63b492",
+    "policy.json": "9e730936fe0b44c34f0ee88523ddccc69d3dfcd672346586b5b65c956e7e47f4",
+    "skills/add-boundary-tests/SKILL.md": "bf2d1dac9345d47c9469fe9e5c430b968670b88b04a507107d1152e0845a0e01",
+    "skills/format-document/SKILL.md": "3b42920df8e333abf5fe5e15f5df1190dcf31b72895fc56c489f0c21d820a999",
+    "skills/investigate-test-failure/SKILL.md": "6278a5f137301709adf33338bbdc63181153f44ba9655ccb445ad944da68753b",
+    "test_failures.json": "4e08df044df1cb55b7a01436fcadec49f261667302384400cf28f76080ae77c0",
+    "test_logs_server.py": "fc0f025fd2a1aa55c25e22bfb28e70a1f59311559f09d85986156d9e62e53e07"
+  }
+}

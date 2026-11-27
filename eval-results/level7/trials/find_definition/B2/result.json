@@ -1,0 +1,31 @@
+{
+  "case_id": "find_definition",
+  "variant": "B",
+  "trial": 2,
+  "run_id": "904cdfc5-3643-40ca-93de-ca7eeb6b4b8b",
+  "session_id": "a815eebb-e449-4bd9-b4a9-2a2834a59cb2",
+  "status": "completed",
+  "outcome_pass": true,
+  "routing_pass_or_na": true,
+  "tools_pass": true,
+  "input_tokens": {
+    "total": 4703,
+    "reported": 3,
+    "expected": 3
+  },
+  "output_tokens": {
+    "total": 4564,
+    "reported": 3,
+    "expected": 3
+  },
+  "skill_activations": {},
+  "tool_calls": {
+    "list_files": 1,
+    "read_file": 1
+  },
+  "mcp_calls": {},
+  "mcp_pass_or_na": "n/a",
+  "error": null,
+  "events": "trials/find_definition/B2/events.jsonl",
+  "check": "trials/find_definition/B2/check.txt"
+}

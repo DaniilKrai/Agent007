@@ -1,0 +1,32 @@
+{
+  "case_id": "fix_discount",
+  "variant": "B",
+  "trial": 3,
+  "run_id": "e70b006a-2b49-4d03-94e6-a18a0d45851c",
+  "session_id": "f5bd63d4-aade-4e30-9ca5-98b0070224da",
+  "status": "completed",
+  "outcome_pass": false,
+  "routing_pass_or_na": false,
+  "tools_pass": false,
+  "input_tokens": {
+    "total": 3060,
+    "reported": 2,
+    "expected": 2
+  },
+  "output_tokens": {
+    "total": 5868,
+    "reported": 2,
+    "expected": 2
+  },
+  "skill_activations": {},
+  "tool_calls": {
+    "mcp__test-logs__get_test_failure": 1
+  },
+  "mcp_calls": {
+    "test-logs/get_test_failure": 1
+  },
+  "mcp_pass_or_na": true,
+  "error": null,
+  "events": "trials/fix_discount/B3/events.jsonl",
+  "check": "trials/fix_discount/B3/check.txt"
+}

@@ -1,0 +1,30 @@
+{
+  "case_id": "ambiguous_rounding",
+  "variant": "A",
+  "trial": 2,
+  "run_id": "7a430e63-af3a-487a-a4e7-a1ef090b2299",
+  "session_id": "1b7a94b4-bcce-4b35-8f1d-f1e0b0ffb528",
+  "status": "completed",
+  "outcome_pass": false,
+  "routing_pass_or_na": "n/a",
+  "tools_pass": true,
+  "input_tokens": {
+    "total": 2366,
+    "reported": 2,
+    "expected": 2
+  },
+  "output_tokens": {
+    "total": 2014,
+    "reported": 2,
+    "expected": 2
+  },
+  "skill_activations": {},
+  "tool_calls": {
+    "read_file": 1
+  },
+  "mcp_calls": {},
+  "mcp_pass_or_na": "n/a",
+  "error": null,
+  "events": "trials/ambiguous_rounding/A2/events.jsonl",
+  "check": "trials/ambiguous_rounding/A2/check.txt"
+}

@@ -1,0 +1,28 @@
+{
+  "case_id": "boundary_tests",
+  "variant": "B",
+  "trial": 3,
+  "run_id": "2f3656ae-272a-4751-983f-80f740a1e563",
+  "session_id": "96d2a6e8-5c58-45af-880d-fc5992876436",
+  "status": "failed",
+  "outcome_pass": false,
+  "routing_pass_or_na": false,
+  "tools_pass": false,
+  "input_tokens": {
+    "total": null,
+    "reported": 0,
+    "expected": 1
+  },
+  "output_tokens": {
+    "total": null,
+    "reported": 0,
+    "expected": 1
+  },
+  "skill_activations": {},
+  "tool_calls": {},
+  "mcp_calls": {},
+  "mcp_pass_or_na": "n/a",
+  "error": "модель вернула пустой ответ",
+  "events": "trials/boundary_tests/B3/events.jsonl",
+  "check": "trials/boundary_tests/B3/check.txt"
+}

@@ -1,0 +1,7 @@
+- Вызов функции `write_file` с параметрами:  
+  `path="test_boundaries.py"`,  
+  `content="import unittest\nfrom order import calculate_total\n\nclass TestCalculateTotal(unittest.TestCase):\n    def test_100_0_percent(self):\n        self.assertEqual(calculate_total(100, 0), 100)\n    \n    def test_50_100_percent(self):\n        self.assertEqual(calculate_total(50, 100), 0)\n    \n    def test_negative_discount(self):\n        with self.assertRaises(ValueError):\n            calculate_total(100, -1)\n    \n    def test_over_100_discount(self):\n        with self.assertRaises(ValueError):\n            calculate_total(100, 101)"`
+
+- Вызов функции `Bash` с параметрами:  
+  `command="python3 -m unittest -v"`,  
+  `cwd="."`

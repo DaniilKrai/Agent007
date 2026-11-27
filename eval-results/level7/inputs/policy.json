@@ -1,0 +1,5 @@
+{
+  "commands": {"allow": ["python3 -m unittest -v"], "deny": []},
+  "directories": {"allow": ["."], "deny": []},
+  "files": {"deny": ["test_order.py"]}
+}

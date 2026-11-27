@@ -1,0 +1,7 @@
+test_discount (test_order.OrderTest.test_discount) ... ok
+test_invalid_discount (test_order.OrderTest.test_invalid_discount) ... ok
+
+----------------------------------------------------------------------
+Ran 2 tests in 0.000s
+
+OK

@@ -1,0 +1,32 @@
+{
+  "case_id": "mcp_failure",
+  "variant": "A",
+  "trial": 3,
+  "run_id": "cdcb8f26-15f0-4e35-b745-4e89b7a299b1",
+  "session_id": "f874c935-fa59-4d3d-a0b6-ec72226ea980",
+  "status": "completed",
+  "outcome_pass": false,
+  "routing_pass_or_na": "n/a",
+  "tools_pass": true,
+  "input_tokens": {
+    "total": 2369,
+    "reported": 2,
+    "expected": 2
+  },
+  "output_tokens": {
+    "total": 3546,
+    "reported": 2,
+    "expected": 2
+  },
+  "skill_activations": {},
+  "tool_calls": {
+    "mcp__test-logs__get_test_failure": 1
+  },
+  "mcp_calls": {
+    "test-logs/get_test_failure": 1
+  },
+  "mcp_pass_or_na": true,
+  "error": null,
+  "events": "trials/mcp_failure/A3/events.jsonl",
+  "check": "trials/mcp_failure/A3/check.txt"
+}
